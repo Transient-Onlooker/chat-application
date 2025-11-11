@@ -1,0 +1,263 @@
+* {
+    box-sizing: border-box;
+}
+
+body {
+    font-family: Arial, sans-serif;
+    background-color: #f4f4f9;
+    margin: 0;
+    padding: 20px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+}
+
+.hidden {
+    display: none;
+}
+
+#login-container, #chat-container {
+    width: 100%;
+    max-width: 600px;
+    background: #fff;
+    border-radius: 8px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+    overflow: hidden;
+}
+
+#login-container {
+    padding: 40px;
+}
+
+h2 {
+    text-align: center;
+    color: #333;
+}
+
+#login-form {
+    display: flex;
+    flex-direction: column;
+}
+
+#login-form input {
+    padding: 10px;
+    margin-bottom: 15px;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+    font-size: 16px;
+}
+
+#login-form button {
+    padding: 10px;
+    background-color: #007bff;
+    color: white;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 16px;
+}
+
+#login-form button:hover {
+    background-color: #0056b3;
+}
+
+.error-message {
+    color: #d9534f;
+    text-align: center;
+    margin-top: 10px;
+}
+
+#chat-container {
+    display: flex;
+    flex-direction: column;
+    height: 80vh;
+    max-height: 700px;
+}
+
+#chat-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 15px 20px;
+    background-color: #007bff;
+    color: white;
+}
+
+#welcome-message {
+    font-weight: bold;
+}
+
+#logout-button {
+    background: #dc3545;
+    color: white;
+    border: none;
+    padding: 8px 12px;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+#logout-button:hover {
+    background: #c82333;
+}
+
+#notification-toggle-button {
+    background: #17a2b8;
+    color: white;
+    border: none;
+    padding: 8px 12px;
+    border-radius: 4px;
+    cursor: pointer;
+    margin-right: 10px;
+}
+
+#notification-toggle-button.subscribed {
+    background: #6c757d; /* Gray out when subscribed, indicating "off" action */
+}
+
+#chat-messages {
+    flex-grow: 1;
+    padding: 20px;
+    overflow-y: auto;
+    border-bottom: 1px solid #ddd;
+    background-color: #fdfdfd;
+    word-break: break-all;
+}
+
+#chat-input {
+    display: flex;
+    padding: 20px;
+    background-color: #fff;
+}
+
+#message-input {
+    flex-grow: 1;
+    padding: 10px;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+    margin-right: 10px;
+    font-size: 16px;
+}
+
+#send-button {
+    padding: 10px 20px;
+    background-color: #28a745;
+    color: white;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 16px;
+}
+
+#send-button:hover {
+    background-color: #218838;
+}
+
+@media (max-width: 600px) {
+    body {
+        padding: 10px; /* Reduce overall padding */
+    }
+
+    #login-container, #chat-container {
+        max-width: 100%; /* Allow containers to take full width */
+        height: 100vh; /* Take full height on mobile */
+        border-radius: 0; /* Remove border-radius on full-screen mobile */
+    }
+
+    #chat-input {
+        flex-direction: column; /* Stack input and button vertically */
+        padding: 10px;
+    }
+
+    #message-input {
+        margin-right: 0; /* Remove right margin when stacked */
+        margin-bottom: 10px; /* Add bottom margin for spacing */
+    }
+
+    #send-button {
+        width: 100%; /* Make send button full width */
+    }
+}
+
+#reset-chat-button {
+    background: #ffc107; /* A warning color */
+    color: #333;
+    border: none;
+    padding: 8px 12px;
+    border-radius: 4px;
+    cursor: pointer;
+    margin-right: 10px;
+}
+#reset-chat-button:hover {
+    background: #e0a800;
+}
+#reload-button {
+    background: #17a2b8;
+    color: white;
+    border: none;
+    padding: 8px 12px;
+    border-radius: 4px;
+    cursor: pointer;
+    margin-right: 10px;
+}
+#reload-button:hover {
+    background: #138496;
+}
+#send-button:disabled {
+    background-color: #6c757d;
+    cursor: not-allowed;
+}
+
+.header-buttons {
+    display: flex;
+    flex-wrap: wrap; /* Allow buttons to wrap to the next line */
+    gap: 10px; /* Space between buttons */
+    justify-content: flex-end; /* Align buttons to the right */
+}
+
+@media (max-width: 600px) {
+    .header-buttons {
+        justify-content: center; /* Center buttons on small screens */
+        width: 100%; /* Take full width */
+        margin-top: 10px; /* Add some space from the welcome message */
+    }
+    .header-buttons button {
+        flex-grow: 1; /* Allow buttons to grow and fill space */
+        min-width: 100px; /* Ensure a minimum width for touchability */
+    }
+}
+
+/* --- Add to Home Screen Banner --- */
+#add-to-home-screen-banner {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    background-color: rgba(0, 0, 0, 0.8);
+    color: white;
+    padding: 15px;
+    text-align: center;
+    z-index: 1000;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+#add-to-home-screen-banner.hidden {
+    display: none;
+}
+
+#add-to-home-screen-banner p {
+    margin: 0;
+    font-size: 14px;
+}
+
+#close-banner-button {
+    background: #6c757d;
+    color: white;
+    border: none;
+    padding: 8px 12px;
+    border-radius: 4px;
+    cursor: pointer;
+    margin-left: 20px;
+}

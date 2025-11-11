@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Real-time Chat (WebSocket)</title>
+    <link rel="icon" href="/static/icon.jpg" type="image/jpeg">
+    <link rel="manifest" href="/static/manifest.json">
+
+    <!-- iOS-specific meta tags -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
+    <meta name="apple-mobile-web-app-title" content="Web Chat">
+    <link rel="apple-touch-icon" href="/static/icon.jpg">
+
+    <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+
+    <div id="add-to-home-screen-banner" class="hidden">
+        <p>To get notifications, add this web app to your Home Screen. Tap the Share button and then 'Add to Home Screen'.</p>
+        <button id="close-banner-button">Close</button>
+    </div>
+
+    <div id="login-container">
+        <h2>Login</h2>
+        <form id="login-form">
+            <input type="text" id="username-input" placeholder="Enter your username" required>
+            <button type="submit">Login</button>
+        </form>
+        <p id="login-error" class="error-message"></p>
+    </div>
+
+    <div id="chat-container" class="hidden">
+        <div id="chat-header">
+            <span id="welcome-message"></span>
+            <div class="header-buttons">
+                <button id="reset-chat-button" class="hidden">Reset Chat</button>
+                <button id="reload-button">Reload</button>
+                <button id="notification-toggle-button">알림 켜기</button>
+                <button id="logout-button">Logout</button>
+            </div>
+            <div id="mode-selector" class="header-buttons">
+                <span>Mode:</span>
+                <input type="radio" id="mode-ws" name="mode" value="websocket" checked>
+                <label for="mode-ws">WebSocket</label>
+                <input type="radio" id="mode-poll" name="mode" value="polling">
+                <label for="mode-poll">Polling</label>
+                <input type="radio" id="mode-both" name="mode" value="both">
+                <label for="mode-both">Both</label>
+            </div>
+        </div>
+        <div id="chat-messages"></div>
+        <div id="chat-input">
+            <input type="text" id="message-input" placeholder="Type a message...">
+            <button id="send-button">Send</button>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // UI Elements
+            const loginContainer = document.getElementById('login-container');
+            const chatContainer = document.getElementById('chat-container');
+            const loginForm = document.getElementById('login-form');
+            const usernameInput = document.getElementById('username-input');
+            const loginError = document.getElementById('login-error');
+            const welcomeMessage = document.getElementById('welcome-message');
+            const resetChatButton = document.getElementById('reset-chat-button');
+            const reloadButton = document.getElementById('reload-button');
+            const logoutButton = document.getElementById('logout-button');
+            const chatMessages = document.getElementById('chat-messages');
+            const messageInput = document.getElementById('message-input');
+            const sendButton = document.getElementById('send-button');
+            const modeSelector = document.getElementById('mode-selector');
+
+            // State
+            let username = localStorage.getItem('chat_username');
+            let userRole = localStorage.getItem('chat_user_role');
+            let websocket = null;
+            let pollingInterval = null;
+            let currentMode = 'websocket'; // Default mode
+
+            // Check initial login state
+            if (username && userRole) {
+                showChat(username, userRole);
+            } else {
+                showLogin();
+            }
+
+            // --- Event Listeners ---
+            loginForm.addEventListener('submit', handleLogin);
+            logoutButton.addEventListener('click', handleLogout);
+            reloadButton.addEventListener('click', fetchMessages); // Keep manual refresh
+            resetChatButton.addEventListener('click', resetChat);
+            sendButton.addEventListener('click', sendMessage);
+            messageInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') sendMessage();
+            });
+            modeSelector.addEventListener('change', (e) => {
+                currentMode = e.target.value;
+                handleModeChange();
+            });
+
+            // --- Core Logic ---
+            function handleModeChange() {
+                console.log(`Changing mode to: ${currentMode}`);
+                stopPolling();
+                disconnectWebSocket();
+
+                if (currentMode === 'websocket' || currentMode === 'both') {
+                    connectWebSocket();
+                }
+                if (currentMode === 'polling' || currentMode === 'both') {
+                    startPolling();
+                }
+            }
+
+            async function handleLogin(e) {
+                e.preventDefault();
+                const enteredUsername = usernameInput.value.trim();
+                if (!enteredUsername) return;
+
+                try {
+                    const formData = new FormData();
+                    formData.append('username', enteredUsername);
+                    const response = await fetch('/login', { method: 'POST', body: formData });
+
+                    if (response.ok) {
+                        const data = await response.json();
+                        username = data.username;
+                        userRole = data.role;
+                        localStorage.setItem('chat_username', username);
+                        localStorage.setItem('chat_user_role', userRole);
+                        showChat(username, userRole);
+                    } else {
+                        const errorData = await response.json();
+                        loginError.textContent = errorData.detail || 'Login failed.';
+                    }
+                } catch (error) {
+                    loginError.textContent = 'An error occurred. Please try again.';
+                }
+            }
+
+            function handleLogout() {
+                if (confirm("Are you sure you want to logout?")) {
+                    stopPolling();
+                    disconnectWebSocket();
+                    localStorage.removeItem('chat_username');
+                    localStorage.removeItem('chat_user_role');
+                    username = null;
+                    userRole = null;
+                    showLogin();
+                }
+            }
+
+            // --- Communication Methods ---
+            function connectWebSocket() {
+                if (websocket && websocket.readyState === WebSocket.OPEN) return;
+                const ws_protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+                const ws_url = `${ws_protocol}//${window.location.host}/ws/${username}`;
+                websocket = new WebSocket(ws_url);
+
+                websocket.onopen = (event) => {
+                    console.log('WebSocket connected:', event);
+                    fetchMessages(); // Fetch initial messages on connect
+                };
+                websocket.onmessage = (event) => {
+                    appendMessage(event.data, '[WS]');
+                };
+                websocket.onclose = (event) => {
+                    console.log('WebSocket disconnected:', event);
+                    websocket = null;
+                };
+                websocket.onerror = (error) => {
+                    console.error('WebSocket error:', error);
+                };
+            }
+
+            function disconnectWebSocket() {
+                if (websocket) {
+                    websocket.close();
+                    websocket = null;
+                }
+            }
+
+            function startPolling() {
+                if (pollingInterval) return; // Already polling
+                pollingInterval = setInterval(fetchMessages, 5000);
+                console.log('Started 5-second polling.');
+            }
+
+            function stopPolling() {
+                if (pollingInterval) {
+                    clearInterval(pollingInterval);
+                    pollingInterval = null;
+                    console.log('Stopped polling.');
+                }
+            }
+
+            async function sendMessage() {
+                const message = messageInput.value.trim();
+                if (!message || !username) return;
+
+                if (currentMode === 'websocket' || currentMode === 'both') {
+                    if (!websocket || websocket.readyState !== WebSocket.OPEN) {
+                        console.error("Cannot send: WebSocket not open.");
+                        return;
+                    }
+                    websocket.send(message);
+                } else { // Polling mode
+                    try {
+                        const formData = new FormData();
+                        formData.append('username', username);
+                        formData.append('message', message);
+                        const response = await fetch('/messages', { method: 'POST', body: formData });
+                        if (!response.ok) throw new Error('Failed to send message');
+                        fetchMessages(); // Refresh messages after sending
+                    } catch (error) {
+                        console.error('Error sending message via polling:', error);
+                        alert('Failed to send message.');
+                    }
+                }
+                messageInput.value = '';
+            }
+
+            // --- Data & UI Functions ---
+            async function fetchMessages() {
+                try {
+                    const response = await fetch('/messages');
+                    if (response.ok) {
+                        const messages = await response.json();
+                        chatMessages.innerHTML = messages.join('<br>');
+                        chatMessages.scrollTop = chatMessages.scrollHeight;
+                    } else {
+                        console.error('Failed to fetch messages');
+                    }
+                } catch (error) {
+                    console.error('An error occurred while fetching messages:', error);
+                }
+            }
+            
+            function appendMessage(message, prefix = '') {
+                const currentContent = chatMessages.innerHTML;
+                if (message === "Chat has been reset by an admin.") {
+                    chatMessages.innerHTML = '';
+                    chatMessages.innerHTML = prefix + ' ' + message + '<br>';
+                } else {
+                    chatMessages.innerHTML = currentContent + (currentContent ? '<br>' : '') + prefix + ' ' + message;
+                }
+                chatMessages.scrollTop = chatMessages.scrollHeight;
+            }
+
+            async function resetChat() {
+                if (!confirm("Are you absolutely sure you want to delete ALL chat messages?")) return;
+                try {
+                    const response = await fetch('/admin/reset_messages', { method: 'POST' });
+                    if (response.ok) {
+                        alert('All chat messages have been reset.');
+                    } else {
+                        const errorData = await response.json();
+                        alert(`Failed to reset messages: ${errorData.detail || response.statusText}`);
+                    }
+                } catch (error) {
+                    alert('An error occurred while trying to reset messages.');
+                }
+            }
+
+            function showChat(user, role) {
+                loginContainer.classList.add('hidden');
+                chatContainer.classList.remove('hidden');
+                if (!chatContainer.classList.contains('flex')) {
+                    chatContainer.style.display = 'flex';
+                }
+                welcomeMessage.textContent = `Welcome, ${user}!`;
+                if (role === 'admin') {
+                    resetChatButton.classList.remove('hidden');
+                } else {
+                    resetChatButton.classList.add('hidden');
+                }
+                // Set initial mode and connect
+                const initialMode = document.querySelector('input[name="mode"]:checked');
+                if(initialMode) currentMode = initialMode.value;
+                handleModeChange();
+            }
+
+            function showLogin() {
+                chatContainer.classList.add('hidden');
+                chatContainer.style.display = 'none';
+                loginContainer.classList.remove('hidden');
+                usernameInput.value = '';
+                loginError.textContent = '';
+            }
+
+            // --- Web Push Notifications ---
+            const VAPID_PUBLIC_KEY = "BN0tQoXhQWHyMpn7w8P45jGlHkxZ8ajYJIauASrC5PhqHwgGfmMMUj4fuXvYtlI-nLJ-tgzezYVEd-EpMlcg598";
+
+            function urlBase64ToUint8Array(base64String) {
+                const padding = '='.repeat((4 - base64String.length % 4) % 4);
+                const base64 = (base64String + padding).replace(/\-/g, '+').replace(/_/g, '/');
+                const rawData = window.atob(base64);
+                const outputArray = new Uint8Array(rawData.length);
+                for (let i = 0; i < rawData.length; ++i) {
+                    outputArray[i] = rawData.charCodeAt(i);
+                }
+                return outputArray;
+            }
+
+            async function registerServiceWorkerAndSubscribe() {
+                if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+                    console.warn('Push messaging is not supported');
+                    return;
+                }
+                try {
+                    const registration = await navigator.serviceWorker.register('/static/service-worker.js');
+                    console.log('Service Worker registered successfully');
+
+                    const notificationButton = document.getElementById('notification-toggle-button');
+                    if (!notificationButton) return;
+
+                    const updateButtonState = (isSubscribed) => {
+                        if (isSubscribed) {
+                            notificationButton.textContent = '알림 끄기';
+                            notificationButton.classList.add('subscribed');
+                        } else {
+                            notificationButton.textContent = '알림 켜기';
+                            notificationButton.classList.remove('subscribed');
+                        }
+                    };
+
+                    let currentSubscription = await registration.pushManager.getSubscription();
+                    updateButtonState(!!currentSubscription);
+
+                    notificationButton.addEventListener('click', async () => {
+                        notificationButton.disabled = true;
+                        currentSubscription = await registration.pushManager.getSubscription();
+                        if (currentSubscription) {
+                            try {
+                                await currentSubscription.unsubscribe();
+                                await fetch('/unsubscribe', {
+                                    method: 'POST',
+                                    body: JSON.stringify({ endpoint: currentSubscription.endpoint }),
+                                    headers: { 'Content-Type': 'application/json' }
+                                });
+                                updateButtonState(false);
+                                notificationButton.textContent = '해지 완료!';
+                                setTimeout(() => { updateButtonState(false); }, 2000);
+                            } catch (error) {
+                                console.error('Error during unsubscription:', error);
+                                alert('알림 구독 해지에 실패했습니다.');
+                                updateButtonState(true);
+                            }
+                        } else {
+                            try {
+                                const permission = await Notification.requestPermission();
+                                if (permission !== 'granted') {
+                                    throw new Error('Notification permission was not granted.');
+                                }
+                                console.log('Notification permission granted.');
+
+                                const newSubscription = await registration.pushManager.subscribe({
+                                    userVisibleOnly: true,
+                                    applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
+                                });
+                                console.log('New push subscription obtained:', newSubscription);
+
+                                const response = await fetch('/subscribe', {
+                                    method: 'POST',
+                                    body: JSON.stringify(newSubscription),
+                                    headers: { 'Content-Type': 'application/json' }
+                                });
+
+                                if (!response.ok) {
+                                    const errorBody = await response.text();
+                                    throw new Error(`Failed to send subscription to server. Status: ${response.status}, Body: ${errorBody}`);
+                                }
+
+                                console.log('Subscription sent to server successfully.');
+                                updateButtonState(true);
+                                notificationButton.textContent = '구독 완료!';
+                                setTimeout(() => { updateButtonState(true); }, 2000);
+
+                            } catch (error) {
+                                console.error('Failed to subscribe to push notifications:', error);
+                                alert(`알림 구독에 실패했습니다: ${error.message}`);
+                                updateButtonState(false);
+                            }
+                        }
+                        notificationButton.disabled = false;
+                    });
+
+                } catch (error) {
+                    console.error('Service Worker registration failed:', error);
+                    alert('Service Worker 등록에 실패하여 알림 기능을 사용할 수 없습니다.');
+                }
+            }
+
+            registerServiceWorkerAndSubscribe();
+        });
+    </script>
+</body>
+</html>

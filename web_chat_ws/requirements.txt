@@ -1,0 +1,10 @@
+fastapi
+uvicorn[standard]
+gspread
+google-auth-oauthlib
+google-auth-httplib2
+python-multipart
+jinja2
+pywebpush
+cryptography==38.0.4
+pytz
